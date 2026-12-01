@@ -62,4 +62,24 @@ const easyMax = run(3, 'easy', (i) => i >= 9).scaled; ok(easyMax >= 480 && easyM
 const hardHalf = run(4, 'hard', i => i < 22 ? i < 14 : i % 2 === 0).scaled, easyHalf = run(4, 'easy', i => i < 22 ? i < 13 : i % 2 === 0).scaled;
 ok(hardHalf > easyHalf + 30, `hard path worth more: ${hardHalf} vs ${easyHalf}`);
 let prev = 0; for (let k = 0; k <= 44; k += 4) { const s = run(5, k >= 28 ? 'hard' : 'easy', i => i < k).scaled; ok(s >= prev - 20, 'roughly monotonic'); prev = s; }
+// --- custom topic selection (Custom SAT): every non-empty subset of the 4 domains
+const DS = E.ALL_DOMAINS;
+for (let mask = 1; mask < 16; mask++) {
+  const doms = DS.filter((_, i) => mask & (1 << i));
+  const cnt = E.domainCounts(doms);
+  ok(Object.values(cnt).reduce((a, b) => a + b, 0) === 22 && Object.keys(cnt).every(d => doms.includes(d)), 'domainCounts ' + doms);
+  for (let seed = 1; seed <= 12; seed++) for (const path of ['hard', 'easy']) {
+    const m1 = E.buildModule(BANK, { kind: 'm1', seed, domains: doms });
+    const usedIds = {}, usedTpls = {}; m1.forEach(id => { usedIds[id] = 1; usedTpls[byId[id].tpl] = 1; });
+    const m2 = E.buildModule(BANK, { kind: path, usedIds, usedTpls, seed: seed + 17, domains: doms });
+    const all = m1.concat(m2);
+    ok(m1.length === 22 && m2.length === 22, 'custom module sizes ' + doms);
+    ok(new Set(all).size === 44, 'custom: no repeated question ' + doms);
+    ok(all.every(id => doms.includes(byId[id].domain)), 'custom: only chosen topics ' + doms);
+    for (const m of [m1, m2]) for (const d of doms) ok(m.filter(id => byId[id].domain === d).length === cnt[d], 'custom: domain count ' + d);
+    const avg = ids => ids.reduce((s, id) => s + byId[id].difficulty, 0) / ids.length;
+    if (path === 'hard') ok(avg(m2) > avg(m1) + 0.3, 'custom hard harder ' + doms + ' ' + avg(m1) + ' ' + avg(m2));
+    else ok(avg(m2) < avg(m1) - 0.3, 'custom easy easier ' + doms);
+  }
+}
 console.log('selftest ok –', n, 'assertions,', BANK.length, 'questions');

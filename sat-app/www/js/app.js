@@ -9,6 +9,18 @@
   var K_SESSION = 'satp.session.v1', K_HISTORY = 'satp.history.v1', K_SEEN = 'satp.seen.v1';
   var DOMAIN_NAMES = { algebra: 'Algebra', advanced: 'Advanced Math', psda: 'Problem-Solving and Data Analysis', geometry: 'Geometry and Trigonometry' };
   var LETTERS = ['A', 'B', 'C', 'D'];
+  // Custom SAT edition: pick which of the 4 content domains a test draws from.
+  var CUSTOM = !!(window.SAT_APP && window.SAT_APP.custom) || /[?&]custom=1/.test(location.search);
+  var APP_NAME = CUSTOM ? 'Custom SAT' : 'SAT Math Practice';
+  var K_TOPICS = 'satp.topics.v1';
+  var DOMAIN_INFO = {
+    algebra: 'Linear equations in one and two variables, linear functions, systems of linear equations, linear inequalities.',
+    advanced: 'Equivalent expressions, nonlinear equations and systems, quadratic, exponential, polynomial, radical and rational functions.',
+    psda: 'Ratios, rates, proportions, units, percentages, one- and two-variable data, probability, sample statistics, evaluating claims.',
+    geometry: 'Area and volume, lines, angles, triangles, right triangles and trigonometry, circles.'
+  };
+  var DOMAIN_SHORT = { algebra: 'Algebra', advanced: 'Advanced', psda: 'PSDA', geometry: 'Geo & Trig' };
+  function topicsLabel(t) { return t && t.length < 4 ? t.map(function (d) { return DOMAIN_SHORT[d]; }).join(' + ') : 'All topics'; }
 
   var app = document.getElementById('app');
   var pauseEl = document.getElementById('pause-screen');
@@ -67,12 +79,13 @@
   };
 
   /* ---------------- session lifecycle ---------------- */
-  function startTest() {
+  function startTest(topics) {
+    topics = Array.isArray(topics) && topics.length && topics.length < 4 ? topics.slice() : null;
     var seen = load(K_SEEN, {});
     if (Object.keys(seen).length > BANK.length * 0.8) seen = {};
     var seed = (Date.now() % 2147483647) | 0;
-    var m1 = E.buildModule(BANK, { kind: 'm1', seen: seen, seed: seed });
-    S = { v: 1, id: 't' + Date.now(), startedAt: Date.now(), seed: seed, module: 1, idx: 0, m1: m1, m2: [], path: null,
+    var m1 = E.buildModule(BANK, { kind: 'm1', seen: seen, seed: seed, domains: topics || undefined });
+    S = { v: 1, topics: topics, id: 't' + Date.now(), startedAt: Date.now(), seed: seed, module: 1, idx: 0, m1: m1, m2: [], path: null,
           answers: {}, flags: {}, strikes: {}, timeLeft: E.MODULE_SECONDS, paused: false, hideTimer: false,
           stage: 'test', strikeMode: false, warned: false, calc: null, calcOpen: false, calcSplit: false };
     if (window.SatCalc && calcMounted) { try { window.SatCalc.reset(); } catch (e) { /* ignore */ } }
@@ -88,7 +101,7 @@
       S.path = correct >= E.ROUTE_THRESHOLD ? 'hard' : 'easy';
       var usedIds = {}, usedTpls = {};
       S.m1.forEach(function (id) { usedIds[id] = 1; usedTpls[BY_ID[id].tpl || id] = 1; });
-      S.m2 = E.buildModule(BANK, { kind: S.path, usedIds: usedIds, usedTpls: usedTpls, seen: load(K_SEEN, {}), seed: S.seed + 17 });
+      S.m2 = E.buildModule(BANK, { kind: S.path, usedIds: usedIds, usedTpls: usedTpls, seen: load(K_SEEN, {}), seed: S.seed + 17, domains: S.topics || undefined });
       S.module = 2; S.idx = 0; S.timeLeft = E.MODULE_SECONDS; S.stage = 'inter'; S.warned = false; S.strikeMode = false;
       saveSession();
       show('inter');
@@ -100,7 +113,7 @@
   function completeTest() {
     stopTicker();
     var res = E.score(S, BY_ID);
-    var rec = { id: S.id, date: Date.now(), startedAt: S.startedAt, m1: S.m1, m2: S.m2, path: S.path, answers: S.answers,
+    var rec = { id: S.id, date: Date.now(), startedAt: S.startedAt, m1: S.m1, m2: S.m2, path: S.path, answers: S.answers, topics: S.topics || null,
                 scaled: res.scaled, low: res.low, high: res.high, raw: res.raw, total: res.total, count: res.count, domains: res.domains };
     var hist = load(K_HISTORY, []);
     hist.unshift(rec);
@@ -169,6 +182,7 @@
     else if (v === 'inter') renderInter();
     else if (v === 'results') { stopTicker(); renderResults(); }
     else if (v === 'detail') renderDetail();
+    else if (v === 'topics') renderTopics();
   }
   function mountPage(nodes) { app.innerHTML = ''; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
 
@@ -204,8 +218,10 @@
     var wrap = h('div', { class: 'wrap' }, [
       resumeCard,
       h('div', { class: 'hero' }, [
-        h('h1', { text: 'SAT Math Practice' }),
-        h('p', { text: 'A full adaptive Math section: 2 modules × 22 questions, 35 minutes each. Works offline.' }),
+        h('h1', { text: APP_NAME }),
+        h('p', { text: CUSTOM
+          ? 'Pick the topics you want to drill, then take an adaptive Math section built only from them: 2 modules × 22 questions, 35 minutes each.'
+          : 'A full adaptive Math section: 2 modules × 22 questions, 35 minutes each. Works offline.' }),
         h('div', { class: 'row' }, [
           h('button', { class: 'btn primary', text: 'Start a new test', onclick: function () {
             if (!BANK.length) { toast('Question bank failed to load.'); return; }
@@ -215,12 +231,12 @@
                 h('p', { class: 'muted', style: 'text-align:center', text: 'You have a test in progress. Starting a new one discards it.' }),
                 h('div', { class: 'row', style: 'justify-content:center' }, [
                   h('button', { class: 'btn', text: 'Cancel', onclick: closePopups }),
-                  h('button', { class: 'btn primary', text: 'Start new test', onclick: startTest })
+                  h('button', { class: 'btn primary', text: 'Start new test', onclick: function () { if (CUSTOM) show('topics'); else startTest(); } })
                 ])
               ]), true);
               return;
             }
-            startTest();
+            if (CUSTOM) show('topics'); else startTest();
           } })
         ])
       ]),
@@ -240,6 +256,7 @@
           h('div', { class: 'sc', text: String(r.scaled) }),
           h('div', { class: 'spacer' }, [
             h('div', { text: r.total + ' / ' + r.count + ' correct · ' + (r.path === 'hard' ? 'harder' : 'easier') + ' Module 2' }),
+            CUSTOM || (r.topics && r.topics.length < 4) ? h('div', { class: 'small', style: 'color:var(--blue)', text: topicsLabel(r.topics) }) : null,
             h('div', { class: 'muted small', text: fmtDate(r.date) })
           ]),
           h('div', { class: 'chev', text: '›' })
@@ -525,6 +542,53 @@
   }
 
   /* ---------------- results ---------------- */
+  function renderTopics() {
+    var sel = load(K_TOPICS, null);
+    if (!Array.isArray(sel) || !sel.length) sel = E.ALL_DOMAINS.slice();
+    sel = E.ALL_DOMAINS.filter(function (d) { return sel.indexOf(d) >= 0; });
+    var list = h('div', { class: 'topics' });
+    var summary = h('div', { class: 'muted small topic-sum' });
+    var startBtn = h('button', { class: 'btn primary', text: 'Start test', onclick: function () {
+      if (!sel.length) return;
+      store(K_TOPICS, sel);
+      startTest(sel);
+    } });
+    var allBtn = h('button', { class: 'btn', text: 'Select all', onclick: function () { sel = E.ALL_DOMAINS.slice(); paint(); } });
+    function paint() {
+      list.innerHTML = '';
+      var counts = sel.length ? E.domainCounts(sel) : {};
+      E.ALL_DOMAINS.forEach(function (d) {
+        var on = sel.indexOf(d) >= 0;
+        var avail = BANK.filter(function (q) { return q.domain === d; }).length;
+        list.appendChild(h('button', { class: 'topic' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', onclick: function () {
+          if (on) sel = sel.filter(function (x) { return x !== d; }); else sel = E.ALL_DOMAINS.filter(function (x) { return x === d || sel.indexOf(x) >= 0; });
+          paint();
+        } }, [
+          h('span', { class: 'tick', text: on ? '✓' : '' }),
+          h('span', { class: 'tbody' }, [
+            h('b', { text: DOMAIN_NAMES[d] }),
+            h('span', { class: 'small muted', text: DOMAIN_INFO[d] }),
+            h('span', { class: 'small tcount', text: on ? counts[d] + ' questions per module · ' + avail + ' in the bank' : avail + ' questions in the bank' })
+          ])
+        ]));
+      });
+      startBtn.disabled = !sel.length;
+      allBtn.disabled = sel.length === 4;
+      summary.innerHTML = sel.length
+        ? '<b>' + sel.length + ' / 4 topics</b> · 2 modules × 22 questions · 35 minutes each · adaptive like the real test' +
+          (sel.length === 1 ? '<br>With a single topic, some question types appear twice with different numbers.' : '')
+        : '<b>Pick at least one topic.</b>';
+    }
+    paint();
+    mountPage([h('div', { class: 'page' }, [h('div', { class: 'wrap' }, [
+      h('div', { class: 'row' }, [h('button', { class: 'btn', text: '‹ Back', onclick: function () { show('home'); } })]),
+      h('h1', { style: 'margin-top:14px', text: 'Choose topics' }),
+      h('p', { class: 'muted', text: 'Tap to include or leave out a content domain. The test keeps the real format and adapts the same way; questions come only from the topics you pick.' }),
+      list, summary,
+      h('div', { class: 'row topic-actions' }, [allBtn, h('div', { class: 'spacer' }), startBtn])
+    ])])]);
+  }
+
   function renderResults() {
     var r = resultCtx.rec;
     var all = r.m1.concat(r.m2);
@@ -545,7 +609,7 @@
     var wrap = h('div', { class: 'wrap' }, [
       h('div', { class: 'row' }, [h('button', { class: 'btn', text: '‹ Home', onclick: function () { show('home'); } })]),
       h('div', { class: 'card', style: 'text-align:center' }, [
-        h('div', { class: 'muted', text: 'Your Math score' }),
+        h('div', { class: 'muted', text: r.topics && r.topics.length < 4 ? 'Your score · ' + topicsLabel(r.topics) : 'Your Math score' }),
         h('div', { class: 'score-big', text: String(r.scaled) }),
         h('div', { class: 'muted small', text: 'Score range ' + r.low + '–' + r.high + ' · scale 200–800' }),
         h('p', { html: '<b>' + r.total + ' of ' + r.count + '</b> correct · Module 1: ' + r.raw.m1 + '/' + r.m1.length + ' · Module 2: ' + r.raw.m2 + '/' + r.m2.length })
@@ -553,6 +617,7 @@
       h('div', { class: 'card small' }, [h('div', { html: r.path === 'hard'
         ? '<b>You were routed to the harder Module 2.</b> Its questions carry more weight, which is what makes scores above about 600 reachable.'
         : '<b>You were routed to the easier Module 2</b> (fewer than ' + E.ROUTE_THRESHOLD + ' correct in Module 1). Its questions carry less weight, so the top of the scale was out of reach on this attempt.' }),
+        r.topics && r.topics.length < 4 ? h('div', { class: 'muted', style: 'margin-top:8px', text: 'This test only used the topics you picked, so the score shows how you do on those topics, not a full-test prediction.' }) : null,
         h('div', { class: 'muted', style: 'margin-top:8px', text: 'The score is an estimate from an item-response model similar in spirit to the real test; it is not an official College Board score.' })]),
       h('h2', { text: 'By content domain' }), h('div', { class: 'card' }, doms),
       h('h2', { text: 'Module 1' }), cells(r.m1, 0),
@@ -610,7 +675,7 @@
     if (!pauseEl.hidden) return true;                       // stay paused
     if (document.querySelector('.scrim')) { closePopups(); return true; }
     if (view === 'detail') { show('results'); return true; }
-    if (view === 'results') { show('home'); return true; }
+    if (view === 'results' || view === 'topics') { show('home'); return true; }
     if (view === 'test' || view === 'review' || view === 'inter') {
       if (S.calcOpen) { toggleCalc(); return true; }
       if (view === 'inter') { pause(); return true; }
@@ -621,6 +686,8 @@
 
   /* ---------------- boot ---------------- */
   function boot() {
+    document.title = APP_NAME;
+    if (CUSTOM) document.body.classList.add('custom');
     var saved = load(K_SESSION, null);
     if (saved && saved.m1 && saved.m1.every(function (id) { return BY_ID[id]; }) && (saved.m2 || []).every(function (id) { return BY_ID[id]; })) {
       S = saved;

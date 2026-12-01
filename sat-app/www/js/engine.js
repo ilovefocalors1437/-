@@ -46,32 +46,72 @@
     return best.map(function (q) { return q.id; });
   }
 
+  var ALL_DOMAINS = ['algebra', 'advanced', 'psda', 'geometry'];
+  // How many of a module's 22 questions come from each chosen domain: proportional to the real
+  // test's weights (largest-remainder rounding), so e.g. Algebra + Geometry gives 14 + 8.
+  function domainCounts(domains) {
+    var ds = ALL_DOMAINS.filter(function (d) { return !domains || domains.indexOf(d) >= 0; });
+    if (!ds.length) ds = ALL_DOMAINS.slice();
+    var tot = ds.reduce(function (a, d) { return a + DOMAIN_COUNTS[d]; }, 0);
+    var out = {}, rem = [], used = 0;
+    ds.forEach(function (d) {
+      var exact = MODULE_SIZE * DOMAIN_COUNTS[d] / tot;
+      out[d] = Math.floor(exact); used += out[d];
+      rem.push({ d: d, r: exact - out[d], w: DOMAIN_COUNTS[d] });
+    });
+    rem.sort(function (a, b) { return b.r - a.r || b.w - a.w; });
+    for (var k = 0; used < MODULE_SIZE; k++, used++) out[rem[k % rem.length].d]++;
+    return out;
+  }
+
   function assembleOnce(bank, opts, rnd) {
     var mix = DIFF_MIX[opts.kind];
+    var counts = domainCounts(opts.domains);
+    var custom = Object.keys(counts).length < ALL_DOMAINS.length;
     var domains = [], diffs = [];
-    Object.keys(DOMAIN_COUNTS).forEach(function (d) { for (var i = 0; i < DOMAIN_COUNTS[d]; i++) domains.push(d); });
+    Object.keys(counts).forEach(function (d) { for (var i = 0; i < counts[d]; i++) domains.push(d); });
     [1, 2, 3].forEach(function (k) { for (var i = 0; i < mix[k]; i++) diffs.push(k); });
     domains = shuffle(domains, rnd); diffs = shuffle(diffs, rnd);
     var usedIds = Object.assign({}, opts.usedIds || {});
     var usedTpls = Object.assign({}, opts.usedTpls || {});
     var seen = opts.seen || {};
     var picked = [], cost = 0;
-    var pool = shuffle(bank, rnd);
+    var pool = shuffle(bank.filter(function (x) { return counts[x.domain]; }), rnd);
     for (var s = 0; s < MODULE_SIZE; s++) {
       var dom = domains[s], dif = diffs[s];
-      var q = pick(pool, function (x) { return x.domain === dom && x.difficulty === dif; }) ||
-              (cost += 1, pick(pool, function (x) { return x.domain === dom && Math.abs(x.difficulty - dif) === 1; })) ||
-              (cost += 1, pick(pool, function (x) { return x.difficulty === dif; })) ||
-              (cost += 2, pick(pool, function () { return true; }));
+      var preds = [
+        function (x) { return x.domain === dom && x.difficulty === dif; },
+        function (x) { return x.domain === dom && Math.abs(x.difficulty - dif) === 1; },
+        function (x) { return x.difficulty === dif; },
+        function (x) { return Math.abs(x.difficulty - dif) === 1; },
+        function () { return true; }
+      ];
+      var q = null;
+      if (custom) {
+        // Few topics = few templates: keep the difficulty right, and reuse a template (new numbers)
+        // before drifting to an easier or harder question.
+        for (var k = 0; k < preds.length && !q; k++) {
+          q = pick(pool, preds[k], false) || pick(pool, preds[k], true);
+          if (q) cost += k;
+        }
+      } else {
+        // Full test: never repeat a template while any fallback has a fresh one.
+        for (var pass = 0; pass < 2 && !q; pass++) {
+          for (var k2 = 0; k2 < preds.length && !q; k2++) {
+            q = pick(pool, preds[k2], pass === 1);
+            if (q) cost += k2 + pass * 3;
+          }
+        }
+      }
       if (!q) break;
       usedIds[q.id] = 1; usedTpls[q.tpl || q.id] = 1;
       picked.push(q);
     }
-    function pick(list, pred) {
+    function pick(list, pred, allowTplRepeat) {
       var fallback = null;
       for (var i = 0; i < list.length; i++) {
         var x = list[i];
-        if (usedIds[x.id] || usedTpls[x.tpl || x.id] || !pred(x)) continue;
+        if (usedIds[x.id] || (!allowTplRepeat && usedTpls[x.tpl || x.id]) || !pred(x)) continue;
         if (!seen[x.id]) return x;          // prefer questions never shown before
         if (!fallback) fallback = x;
       }
@@ -190,7 +230,7 @@
   var api = {
     MODULE_SIZE: MODULE_SIZE, MODULE_SECONDS: MODULE_SECONDS, ROUTE_THRESHOLD: ROUTE_THRESHOLD,
     DIFF_MIX: DIFF_MIX, DOMAIN_COUNTS: DOMAIN_COUNTS,
-    buildModule: buildModule, isCorrect: isCorrect, sprMatches: sprMatches, sanitizeSpr: sanitizeSpr,
+    buildModule: buildModule, domainCounts: domainCounts, ALL_DOMAINS: ALL_DOMAINS, isCorrect: isCorrect, sprMatches: sprMatches, sanitizeSpr: sanitizeSpr,
     parseNum: parseNum, score: score, theta: theta, scaleScore: scaleScore, mulberry32: mulberry32,
     _setScale: function (a, b) { SCALE_SLOPE = a; SCALE_SHIFT = b; }
   };

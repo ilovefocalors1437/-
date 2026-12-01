@@ -163,3 +163,18 @@ details.spr-help li { margin: 3px 0; }
 .exit-opts { display: flex; flex-direction: column; gap: 10px; max-width: 280px; margin: 0 auto; }
 .card.resume { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; border-color: var(--blue); background: #f3f5ff; margin: 0 0 14px; }
 @media (max-width: 420px) { .t-exit { padding: 0 6px 0 2px; } .t-exit span { display: none; } .t-exit { min-width: 40px; justify-content: center; } }
+
+/* topic picker (Custom SAT) */
+.topics { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.topic { display: flex; gap: 12px; align-items: flex-start; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-height: 64px; }
+.topic .tick { flex: none; width: 26px; height: 26px; border-radius: 7px; border: 2px solid #8a90a0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; margin-top: 1px; }
+.topic .tbody { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.topic .tbody b { font-size: 16.5px; }
+.topic .tcount { color: var(--muted); font-weight: 600; }
+.topic.on { border: 2px solid var(--blue); padding: 13px; background: #f3f5ff; }
+.topic.on .tick { background: var(--blue); border-color: var(--blue); color: #fff; }
+.topic.on .tcount { color: var(--blue); }
+.topic-sum { margin: 14px 2px 4px; line-height: 1.5; }
+.topic-actions { position: sticky; bottom: 0; background: #fff; padding: 12px 0 6px; }
+body.custom .hero { background: linear-gradient(135deg, #0b5f4f, #14a184); }
+body.custom .hero .btn.primary { color: #0b5f4f; }

@@ -110,6 +110,37 @@ function stubBank() {
   assert(hard > easy, `hard path ${hard} > easy path ${easy}`);
   await shot(p, '17-results-easy');
 
+  // ---------- Custom SAT edition: topic picker ----------
+  p = await ctx({ width: 390, height: 800 });
+  await p.goto(url + '?custom=1'); await shot(p, '30-custom-home');
+  assert((await p.textContent('.hero h1')) === 'Custom SAT', 'custom title');
+  await p.click('text=Start a new test'); await p.waitForSelector('.topic');
+  assert(await p.$$eval('.topic.on', n => n.length) === 4, 'all topics selected by default');
+  await p.click('.topic >> nth=1'); await p.click('.topic >> nth=2');           // drop Advanced Math and PSDA
+  await shot(p, '31-custom-topics');
+  const sumTxt = await p.textContent('.topic-sum');
+  assert(/2 \/ 4 topics/.test(sumTxt), 'summary shows 2 / 4: ' + sumTxt);
+  await p.click('.topic >> nth=0'); await p.click('.topic >> nth=3');           // none selected
+  assert(await p.isDisabled('.topic-actions .btn.primary'), 'start disabled with no topics');
+  await p.click('.topic >> nth=0'); await p.click('.topic >> nth=3');           // Algebra + Geometry again
+  await p.click('.topic-actions .btn.primary'); await p.waitForSelector('.q-num');
+  const doms1 = await p.evaluate(() => { const s = window.__sat.session; return { t: s.topics, d: s.m1.map(id => window.SAT_QUESTIONS.find(q => q.id === id).domain) }; });
+  assert(JSON.stringify(doms1.t) === '["algebra","geometry"]', 'topics stored ' + JSON.stringify(doms1.t));
+  assert(doms1.d.length === 22 && doms1.d.every(d => d === 'algebra' || d === 'geometry'), 'module 1 only from chosen topics');
+  assert(doms1.d.filter(d => d === 'algebra').length === 14, 'algebra:geometry = 14:8');
+  for (let i = 0; i < 22; i++) { await answerCurrent(p, i < 16); await next(p); }
+  await next(p); await p.click('.sheet .btn.primary'); await p.waitForSelector('.inter');
+  await p.click('text=Start Module 2 now'); await p.waitForSelector('.q-num');
+  const doms2 = await p.evaluate(() => { const s = window.__sat.session; return { path: s.path, d: s.m2.map(id => window.SAT_QUESTIONS.find(q => q.id === id).domain) }; });
+  assert(doms2.path === 'hard' && doms2.d.length === 22 && doms2.d.every(d => d === 'algebra' || d === 'geometry'), 'module 2 only from chosen topics');
+  for (let i = 0; i < 22; i++) { await answerCurrent(p, i % 2 === 0); await next(p); }
+  await next(p); await p.click('.sheet .btn.primary'); await p.waitForSelector('.score-big'); await shot(p, '32-custom-results');
+  assert(/Algebra \+ Geo/.test(await p.textContent('.card')), 'results name the topics');
+  await p.click('text=‹ Home');
+  await p.click('text=Start a new test'); await p.waitForSelector('.topic');
+  assert(await p.$$eval('.topic.on', n => n.length) === 2, 'topic choice remembered');
+  await shot(p, '33-custom-remembered');
+
   // ---------- tablet / landscape ----------
   p = await ctx({ width: 1180, height: 780 });
   await p.goto(url); await p.click('text=Start a new test'); await p.waitForSelector('.q-num');

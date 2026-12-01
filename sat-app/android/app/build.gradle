@@ -11,11 +11,25 @@ android {
     namespace 'app.satmath.practice'
     compileSdk 35
     defaultConfig {
-        applicationId 'app.satmath.practice'
         minSdk 24
         targetSdk 34
         versionCode 1
         versionName '1.0'
+    }
+    flavorDimensions = ['edition']
+    productFlavors {
+        // Original app: full SAT Math section.
+        standard {
+            dimension 'edition'
+            applicationId 'app.satmath.practice'
+            resValue 'string', 'app_name', 'SAT Math Practice'
+        }
+        // "Custom SAT": separate app (installs side by side) that lets you pick topics before each test.
+        custom {
+            dimension 'edition'
+            applicationId 'app.satmath.custom'
+            resValue 'string', 'app_name', 'Custom SAT'
+        }
     }
     signingConfigs {
         // Fixed key committed to the repo so every build can update the previous install
